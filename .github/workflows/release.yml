@@ -2,6 +2,12 @@ name: Publish plugin release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish or reconcile, such as v1.0.0.0'
+        required: true
+        type: string
 permissions:
   contents: write
 concurrency:
@@ -10,6 +16,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -18,8 +26,8 @@ jobs:
       - name: Validate version and run tests
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
-          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'Use a tag such as v1.0.1.0.' }
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+\.\d+$') { throw 'Use a tag such as v1.0.1.0.' }
+          $version = $env:RELEASE_TAG.Substring(1)
           dotnet test Jellyfin.Plugin.DiscordInventory.Tests --configuration Release "-p:Version=$version"
           if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
           ./build-plugin.ps1 -Version $version
@@ -28,11 +36,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $version = $env:RELEASE_TAG.Substring(1)
           $zipName = "discord-inventory_$version.zip"
           $zip = Join-Path $PWD "artifacts/$zipName"
-          gh release create $env:GITHUB_REF_NAME $zip --title "Discord Library Inventory $version" --generate-notes
-          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
+          $existing = gh release view $env:RELEASE_TAG --json tagName 2>&1
+          if ($LASTEXITCODE -eq 0) {
+            gh release download $env:RELEASE_TAG --pattern $zipName --dir artifacts --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Could not download the existing release ZIP for catalog verification.' }
+          } elseif ("$existing" -match 'release not found|HTTP 404') {
+            gh release create $env:RELEASE_TAG $zip --title "Discord Library Inventory $version" --generate-notes
+            if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
+          } else {
+            throw "Could not check the existing release: $existing"
+          }
           git fetch origin main
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch catalog branch.' }
           git checkout -B catalog-update origin/main
@@ -42,9 +58,15 @@ jobs:
             version = $version
             changelog = "See the GitHub release notes for v$version."
             targetAbi = '12.4.0.0'
-            sourceUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$zipName"
+            sourceUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$zipName"
             checksum = (Get-FileHash $zip -Algorithm MD5).Hash.ToLowerInvariant()
             timestamp = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+          }
+          $current = @($manifest[0].versions | Where-Object { $_.version -eq $version })
+          if ($current.Count -eq 1 -and $current[0].checksum -eq $entry.checksum -and
+              $current[0].sourceUrl -eq $entry.sourceUrl -and $current[0].targetAbi -eq $entry.targetAbi) {
+            Write-Output 'Catalog already matches the published release.'
+            exit 0
           }
           $manifest[0].versions = @($entry) + @($manifest[0].versions | Where-Object { $_.version -ne $version })
           ConvertTo-Json -InputObject @($manifest) -Depth 10 | Set-Content manifest.json -Encoding utf8
@@ -52,6 +74,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add manifest.json
           git diff --cached --quiet
+          if ($LASTEXITCODE -gt 1) { throw 'Could not inspect the staged catalog update.' }
           if ($LASTEXITCODE -eq 1) {
             git commit -m "Update plugin catalog for v$version" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
             if ($LASTEXITCODE -ne 0) { throw 'Catalog commit failed.' }

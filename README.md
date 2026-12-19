@@ -45,6 +45,6 @@ dotnet test .\Jellyfin.Plugin.DiscordInventory.Tests --configuration Release
 
 The ZIP contains only the plugin DLL; Jellyfin provides its own server dependencies.
 
-To release an update, update the project version, commit, and push a four-part tag such as `v1.0.1.0`. The GitHub Actions release workflow tests, builds, uploads the ZIP, and updates `manifest.json` on `main` with the ZIP's MD5 checksum and Jellyfin ABI. Repository Actions must be enabled and allowed to write repository contents. If branch protection prevents the catalog update, commit the manifest update manually before announcing the release.
+To release an update, update the project version, commit, and push a four-part tag such as `v1.0.1.0`. The GitHub Actions release workflow tests, builds, uploads the ZIP, and updates `manifest.json` on `main` with the ZIP's MD5 checksum and Jellyfin ABI. It can also be run manually from Actions with a release tag; existing releases are verified without replacing their ZIP. Repository Actions must be enabled and allowed to write repository contents. If branch protection prevents the catalog update, commit the manifest update manually before announcing the release.
 
 Tests exercise large/empty inventories, title escaping, Unicode splitting, persistent message reuse, surplus deletion, missing posts, partial failures, rate limits, cancellation, and credential-safe errors without contacting Discord.
