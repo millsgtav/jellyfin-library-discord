@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Discord Library Inventory</title></head>
+<body>
+<div id="DiscordInventoryPage" data-role="page" class="page type-interior pluginConfigurationPage"
+     data-require="emby-input,emby-button">
+    <div data-role="content">
+        <div class="content-primary">
+            <form id="DiscordInventoryForm">
+                <div class="inputContainer">
+                    <input is="emby-input" id="WebhookUrl" type="password" label="Discord webhook URL"
+                           autocomplete="off" required />
+                    <div class="fieldDescription">Stored only in your Jellyfin configuration. Treat it as a password.</div>
+                </div>
+                <p>Movies and TV series (no episodes) are posted alphabetically with release years.
+                   Large libraries use multiple messages. Each run updates this plugin's messages and
+                   removes surplus messages; it never deletes other people's posts.</p>
+                <p>Default schedule: Sunday at 9:00 AM, server local time. Change the schedule or run
+                   immediately in Dashboard &gt; Scheduled Tasks &gt; Post Discord library inventory.</p>
+                <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
+            </form>
+        </div>
+    </div>
+    <script>
+        (function () {
+            var pluginId = 'ed432f97-f513-4a18-bc41-dc8c7bb25ef8';
+            var page = document.querySelector('#DiscordInventoryPage');
+            function failed() {
+                Dashboard.hideLoadingMsg();
+                Dashboard.alert('Unable to load or save the plugin configuration. Check your connection and Jellyfin logs.');
+            }
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    page.querySelector('#WebhookUrl').value = config.WebhookUrl || '';
+                    Dashboard.hideLoadingMsg();
+                }, failed);
+            });
+            page.querySelector('#DiscordInventoryForm').addEventListener('submit', function (event) {
+                event.preventDefault();
+                var url = page.querySelector('#WebhookUrl').value.trim();
+                if (!/^https:\/\/(?:discord\.com|discordapp\.com)\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(url)) {
+                    Dashboard.alert('Enter a complete HTTPS Discord webhook URL without query parameters.');
+                    return;
+                }
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    config.WebhookUrl = url;
+                    return ApiClient.updatePluginConfiguration(pluginId, config);
+                }).then(Dashboard.processPluginConfigurationUpdateResult, failed);
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>
